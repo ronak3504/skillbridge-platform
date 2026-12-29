@@ -1,0 +1,48 @@
+# Full stack:           docker compose up --build
+# Without MySQL (H2):   make docker-h2
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: skillbridge
+      MYSQL_USER: skillbridge
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-skillbridge}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-skillbridge-root}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # TCP, because the image's temporary init server listens only on the socket.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u skillbridge -p\"$$MYSQL_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+      DB_URL: jdbc:mysql://mysql:3306/skillbridge?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=PREFERRED
+      DB_USER: skillbridge
+      DB_PASSWORD: ${MYSQL_PASSWORD:-skillbridge}
+      JWT_SECRET: ${JWT_SECRET:-}
+      SEED_ENABLED: ${SEED_ENABLED:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
